@@ -1,0 +1,19 @@
+{
+ "_about": "Road agent note codes from tblUserBookingNote.RoadAgent_Type, decoded from test bookings. Read again on every refresh, so no restart is needed after editing.",
+ "winner": 1,
+ "finish": {
+  "8": "Clean",
+  "9": "Tainted",
+  "10": "Cheap"
+ },
+ "way": {
+  "26": "Pinfall",
+  "27": "Submission",
+  "28": "Count out",
+  "29": "DQ",
+  "18": "Double count out",
+  "20": "Time limit",
+  "19": "Double DQ",
+  "52": "Stoppage"
+ }
+}

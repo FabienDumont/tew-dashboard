@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TEW IX live dashboard</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,.10); --wash: rgba(11,11,11,.04);
+  --s1: #257de0; --s2: #f47230; --neg: #ec4647; --track: #efefef;
+  --good: #0aac23; --warn: #fbb315; --crit: #dc3c3d; --up: #006c10; --down: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
+    --s1: #338ced; --s2: #e76624; --neg: #eb6263; --track: #2a2a2a;
+    --up: #53c556; --down: #eb6263;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 12px 24px 0; }
+.top { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+h1 { font-size: 20px; margin: 0; font-weight: 650; }
+.sub { color: var(--ink2); }
+.spacer { flex: 1; }
+.live { display: inline-flex; align-items: center; gap: 8px; color: var(--ink2); font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--axis); }
+.live.on .dot { background: var(--good); }
+.live.err .dot { background: var(--crit); }
+.live.flash .dot { animation: pulse 1.2s ease-out; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 var(--good); } 100% { box-shadow: 0 0 0 12px transparent; } }
+button { font: inherit; color: inherit; background: none; border: 1px solid var(--border); border-radius: 6px;
+  padding: 4px 10px; cursor: pointer; }
+button:hover { background: var(--wash); }
+nav { display: flex; gap: 4px; margin-top: 10px; }
+nav button { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 12px; color: var(--ink2); }
+nav button.active { color: var(--ink); border-bottom-color: var(--s1); font-weight: 600; }
+main { padding: 20px 24px 60px; max-width: 1500px; margin: 0 auto; }
+.tab { display: none; } .tab.active { display: block; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(12, 1fr); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px;
+  grid-column: span 6; min-width: 0; }
+.c12 { grid-column: span 12; } .c8 { grid-column: span 8; } .c4 { grid-column: span 4; } .c3 { grid-column: span 3; }
+@media (max-width: 1000px) { .card, .c8, .c4, .c3 { grid-column: span 12; } }
+h2 { font-size: 14px; margin: 0 0 2px; font-weight: 650; }
+.hint { color: var(--ink2); font-size: 12px; margin: 0 0 12px; }
+.kpis { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 16px; }
+.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.kpi .l { color: var(--ink2); font-size: 12px; }
+.kpi .v { font-size: 26px; font-weight: 650; line-height: 1.2; }
+.kpi .d { font-size: 12px; color: var(--ink2); }
+.up { color: var(--up); } .down { color: var(--down); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--ink2); font-weight: 500; font-size: 12px; white-space: nowrap; position: sticky; top: 0; background: var(--surface); }
+th.sort { cursor: pointer; user-select: none; } th.sort:hover { color: var(--ink); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.mine td { font-weight: 600; }
+tr.pick { cursor: pointer; } tr.pick:hover td { background: var(--wash); }
+tr:last-child td { border-bottom: none; }
+.scroll { max-height: 440px; overflow: auto; }
+.muted { color: var(--ink2); }
+.pill { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border); color: var(--ink2); white-space: nowrap; }
+.bars { display: grid; grid-template-columns: max-content 1fr max-content; gap: 6px 10px; align-items: center; font-size: 13px; }
+.bars .t { background: var(--track); border-radius: 4px; height: 10px; overflow: hidden; }
+.bars .f { height: 100%; border-radius: 0 4px 4px 0; background: var(--s1); }
+.bars .f.exp { background: var(--s2); }
+.bars .n { font-variant-numeric: tabular-nums; text-align: right; }
+.mini { display: inline-block; width: 56px; height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; vertical-align: middle; margin-right: 6px; }
+.mini i { display: block; height: 100%; background: var(--s1); }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--ink2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink2); margin-bottom: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.18); white-space: nowrap;
+  display: none; z-index: 3; }
+.tip b { font-weight: 650; }
+.form span { display: inline-block; width: 14px; text-align: center; font-size: 11px; font-weight: 650; color: var(--ink2); }
+.form .W { color: var(--up); } .form .L { color: var(--down); }
+input[type=search], select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 5px 9px; }
+.filters { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+.news { display: grid; gap: 10px; }
+.news .h { font-weight: 600; } .news .s { color: var(--ink2); font-size: 13px; }
+.seg { display: grid; grid-template-columns: 1fr max-content; gap: 2px 12px; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+.seg:last-child { border-bottom: none; }
+.show { margin-bottom: 16px; }
+.show h3 { font-size: 15px; margin: 0; font-weight: 650; }
+.show .meta { color: var(--ink2); font-size: 12px; margin-bottom: 8px; }
+.segrow { padding: 8px 0; border-top: 1px solid var(--grid); }
+.segrow .line { display: grid; grid-template-columns: 1fr max-content; gap: 12px; }
+.segrow .data { color: var(--ink2); font-size: 13px; }
+.segrow .data b { color: var(--ink); font-weight: 600; }
+.segrow .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.story { border-left: 3px solid var(--s1); background: var(--wash); padding: 7px 11px; border-radius: 0 6px 6px 0;
+  margin-top: 6px; white-space: pre-wrap; font-size: 14.5px; cursor: pointer; }
+.story:hover { outline: 1px solid var(--border); }
+.story.loose { border-left-color: var(--s2); }
+.link { border: none; padding: 0 4px; color: var(--s1); font-size: 12px; background: none; cursor: pointer; }
+.link:hover { text-decoration: underline; background: none; }
+.segrow .add { visibility: hidden; } .segrow:hover .add { visibility: visible; }
+.editor { margin-top: 6px; display: grid; gap: 6px; }
+.editor textarea, .editor input[type=text] { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--axis);
+  border-radius: 6px; padding: 7px 9px; width: 100%; resize: vertical; }
+.editor .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.editor select { max-width: 100%; }
+#cYearCard summary { cursor: pointer; }
+.eSug { display: grid; gap: 6px; } .eSug:empty { display: none; } .eSug p { margin: 0; }
+.sugPick { display: grid; gap: 3px; text-align: left; white-space: normal; padding: 8px 11px; height: auto; line-height: 1.45; }
+.sugWhy { font-size: 12px; color: var(--muted); }
+button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
+button.primary:hover { background: var(--s1); filter: brightness(1.08); }
+.fin { cursor: pointer; color: var(--ink); font-weight: 600; border-bottom: 1px dotted var(--axis); }
+.finEdit select { padding: 2px 6px; font-size: 12px; }
+.show.quiet { padding: 10px 16px; } .show.quiet h3 { font-size: 13.5px; font-weight: 600; display: inline; }
+.show.quiet .meta { display: inline; margin-left: 8px; }
+.banner { background: var(--surface); border: 1px solid var(--crit); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1 id="fedName">TEW IX dashboard</h1>
+    <span class="sub" id="gameDate"></span>
+    <span class="spacer"></span>
+    <span class="live" id="live"><span class="dot"></span><span id="liveText">Connecting…</span></span>
+    <button id="refresh" title="Re-read the save file now">Refresh now</button>
+  </div>
+  <nav id="nav">
+    <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="chronicle">Chronicle</button>
+    <button data-tab="records">Records</button>
+    <button data-tab="roster">Roster</button>
+    <button data-tab="shows">Shows &amp; matches</button>
+    <button data-tab="money">Money &amp; reach</button>
+    <button data-tab="world">World</button>
+  </nav>
+</header>
+<main>
+  <div class="banner" id="banner"></div>
+
+  <section class="tab active" id="tab-overview">
+    <div class="kpis" id="kpis"></div>
+    <div class="grid">
+      <div class="card c8"><h2>Show ratings</h2><p class="hint">Last 80 shows, oldest to newest</p>
+        <div class="legend"><span><i style="background:var(--s1)"></i>TV shows</span><span><i style="background:var(--s2);border-radius:50%"></i>Events</span></div>
+        <div class="chart" id="chShows"></div></div>
+      <div class="card c4"><h2>Champions</h2><p class="hint">Active titles with a holder</p><div id="champs"></div></div>
+      <div class="card"><h2 id="lastShowTitle">Last show</h2><p class="hint" id="lastShowHint"></p><div class="scroll" id="lastShow"></div></div>
+      <div class="card"><h2>Storylines</h2><p class="hint">By heat</p><div id="stories"></div>
+        <h2 style="margin-top:18px">Coming up</h2><p class="hint">Your next shows</p><div id="schedule"></div></div>
+      <div class="card"><h2>Out of action</h2><p class="hint">Injuries and absences on your roster</p><div class="scroll" id="absences"></div></div>
+      <div class="card"><h2>Contracts ending soon</h2><p class="hint">120 days or fewer left</p><div class="scroll" id="expiring"></div></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-chronicle">
+    <div class="filters">
+      <select id="cYear" title="Year"></select>
+      <select id="cOrder" title="Order"><option value="new">Newest first</option><option value="old">Oldest first</option></select>
+      <select id="cMode">
+        <option value="story">All shows</option>
+        <option value="noted">Only shows with a story</option>
+        <option value="all">Every show, every segment</option>
+        <option value="gaps">Title matches with nothing added</option>
+      </select>
+      <input type="search" id="cSearch" placeholder="Follow a wrestler, team or word" style="min-width:260px">
+      <span class="muted" id="cCount"></span>
+    </div>
+    <div class="kpis" id="cStats"></div>
+    <div class="card c12" id="cYearCard" style="margin-bottom:16px"></div>
+    <div id="chron"></div>
+  </section>
+
+  <section class="tab" id="tab-records">
+    <div class="filters">
+      <select id="wEntity" title="Count by"><option value="solo">Wrestlers</option><option value="teams">Teams</option></select>
+      <select id="wPeriod" title="Period"><option value="">All time</option></select>
+      <select id="wKind" title="Kind of match">
+        <option value="std">All matches except battle royals</option><option value="singles">Singles only</option><option value="tag">Tag only</option>
+        <option value="multi">Multi-way only</option><option value="royal">Battle royals only</option><option value="all">Every match</option></select>
+      <select id="wShow" title="Shows"><option value="">TV and events</option><option value="tv">Weekly TV only</option><option value="ev">Events only</option></select>
+      <select id="wTitle" title="Titles"><option value="">Any match</option><option value="t">Title matches only</option></select>
+      <select id="wRoster" title="Who"><option value="cur">Current roster</option><option value="all">Everyone, past and present</option></select>
+      <label class="muted">At least <input type="number" id="wMin" value="5" min="1" style="width:60px;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:5px 7px"> matches</label>
+      <input type="search" id="wSearch" placeholder="Search a name">
+      <span class="muted" id="wCount"></span>
+    </div>
+    <div class="kpis" id="wKpis"></div>
+    <div class="card c12" id="wDetail" style="display:none;margin-bottom:16px"></div>
+    <div class="grid">
+      <div class="card c12"><h2>Win-loss records</h2><p class="hint">Click a row for opponents, partners, yearly trend and latest matches. A draw is any match without a winner. Click a heading to sort.</p>
+        <div class="scroll" style="max-height:62vh"><table id="wTable"></table></div></div>
+      <div class="card"><h2>Active winning streaks</h2><p class="hint">Consecutive wins up to the latest match in this selection</p><div id="wStreakW"></div></div>
+      <div class="card"><h2>Active losing streaks</h2><p class="hint">Consecutive losses up to the latest match in this selection</p><div id="wStreakL"></div></div>
+      <div class="card"><h2>Does winning follow popularity?</h2><p class="hint">Current roster: popularity at home (up) against win rate (across)</p>
+        <div class="legend"><span><i style="background:var(--s1)"></i>Face</span><span><i style="background:var(--s2)"></i>Heel</span></div><div class="chart" id="wScatter"></div></div>
+      <div class="card"><h2>Best matches on average</h2><p class="hint">Average rating of the matches they were in</p><div id="wRating"></div></div>
+      <div class="card"><h2>Most used</h2><p class="hint">Number of matches in this selection</p><div id="wBusy"></div></div>
+      <div class="card"><h2>Most title reigns</h2><p class="hint">All time, every championship of the company; trophies left out</p><div class="scroll"><div id="wMostReigns"></div></div></div>
+      <div class="card c8"><h2>Longest title reigns</h2><p class="hint">All time; a current reign counts up to today. Yearly trophies are listed apart.</p><div id="wReigns"></div></div>
+      <div class="card c4"><h2>Trophies</h2><p class="hint">Royal Rumble, King of the Ring and the like</p><div class="scroll"><div id="wTrophies"></div></div></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-roster">
+    <div class="card c12">
+      <div class="filters">
+        <input type="search" id="rSearch" placeholder="Search name or gimmick">
+        <select id="rRole"><option value="">All roles</option><option value="w">Wrestlers</option><option value="n">Non-wrestlers</option></select>
+        <select id="rSide"><option value="">Face &amp; heel</option><option value="f">Faces</option><option value="h">Heels</option></select>
+        <span class="muted" id="rCount"></span>
+      </div>
+      <div class="scroll" style="max-height:72vh"><table id="rosterTable"></table></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-shows">
+    <div class="grid">
+      <div class="card"><h2>Best matches, last 30 days</h2><p class="hint">By match rating</p><div id="topRecent"></div></div>
+      <div class="card"><h2>Best matches, all time</h2><p class="hint">Since the start of the save</p><div id="topAll"></div></div>
+      <div class="card c12"><h2>Recent shows</h2><p class="hint">Last 40</p><div class="scroll"><table id="showsTable"></table></div></div>
+      <div class="card c12"><h2>Recent title history</h2><p class="hint">Completed reigns, newest first</p><div id="changes"></div></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-money">
+    <div class="grid">
+      <div class="card"><h2>Bank balance</h2><p class="hint">End of each month; last point is today</p><div class="chart" id="chBalance"></div></div>
+      <div class="card"><h2>Monthly profit</h2><p class="hint">Income minus expenses; the last bar is the month in progress</p><div class="chart" id="chNet"></div></div>
+      <div class="card"><h2>Income this month</h2><p class="hint" id="incTotal"></p><div class="bars" id="incBars"></div></div>
+      <div class="card"><h2>Expenses this month</h2><p class="hint" id="expTotal"></p><div class="bars" id="expBars"></div></div>
+      <div class="card"><h2>Popularity by area</h2><p class="hint">Average across the regions of each area, out of 100</p><div class="bars" id="areaBars"></div></div>
+      <div class="card"><h2>Popularity over time</h2><p class="hint">Monthly, up to three years</p>
+        <div class="legend"><span><i style="background:var(--s1)"></i><span id="homeLbl">Home area</span></span><span><i style="background:var(--s2)"></i>World average</span></div>
+        <div class="chart" id="chPop"></div></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-world">
+    <div class="grid">
+      <div class="card"><h2>Company rankings</h2><p class="hint">Top 15 worldwide</p><div class="scroll"><table id="rankTable"></table></div></div>
+      <div class="card"><h2>News</h2>
+        <div class="filters"><label><input type="checkbox" id="newsMine"> Only news about my company</label></div>
+        <div class="scroll news" id="news"></div></div>
+      <div class="card c12"><h2>Backstage</h2><p class="hint">Things currently affecting locker room morale</p><div id="locker"></div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = v => { const a = Math.abs(v), s = v < 0 ? '-' : '';
+  return s + '$' + (a >= 1e9 ? (a/1e9).toFixed(2)+'B' : a >= 1e6 ? (a/1e6).toFixed(1)+'M' : a >= 1e3 ? (a/1e3).toFixed(0)+'K' : a.toFixed(0)); };
+const num = v => Number(v).toLocaleString('en-US');
+const r1 = v => v == null ? '–' : Number(v).toFixed(1);
+let DATA = null, version = -1;
+let sortKey = 'perception', sortDir = 1;
+
+/* ---------- tabs ---------- */
+function showTab(name) {
+  if (!$('tab-' + name)) return;
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
+  if (DATA) drawCharts();
+  if (name === 'chronicle' && !CHRON) loadChronicle();
+  if (name === 'records') REC ? renderRecords() : loadRecords();
+}
+$('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = b.dataset.tab; });
+window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+
+/* ---------- charts ---------- */
+function niceTicks(min, max, count = 4) {
+  if (min === max) { min -= 1; max += 1; }
+  const step0 = (max - min) / count, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0);
+  const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step, t = [];
+  for (let v = lo; v <= hi + step / 2; v += step) t.push(+v.toFixed(6));
+  return t;
+}
+/* opts: labels[], series[{color, values[] (null = no point), mode:'line'|'dots'|'bars'}], fmt, tip(i), zero */
+function chart(el, opts) {
+  const W = el.clientWidth; if (!W) return;
+  const H = opts.height || 240, m = { l: 48, r: 14, t: 10, b: 24 };
+  const n = opts.labels.length, all = opts.series.flatMap(s => s.values.filter(v => v != null));
+  if (!n || !all.length) { el.innerHTML = '<p class="muted">No data yet.</p>'; return; }
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (opts.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  const ticks = niceTicks(lo, hi); lo = ticks[0]; hi = ticks[ticks.length - 1];
+  const bars = opts.series.some(s => s.mode === 'bars');
+  const band = (W - m.l - m.r) / (bars ? n : Math.max(n - 1, 1));
+  const x = i => m.l + (bars ? (i + .5) * band : i * band);
+  const y = v => m.t + (H - m.t - m.b) * (1 - (v - lo) / (hi - lo));
+  let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img">`;
+  for (const t of ticks) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/>` +
+    `<text x="${m.l - 8}" y="${y(t) + 4}" text-anchor="end">${esc(opts.fmt(t))}</text>`;
+  if (opts.zero) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--axis)"/>`;
+  const every = Math.ceil(n / Math.max(Math.floor((W - m.l - m.r) / 70), 1));
+  opts.labels.forEach((l, i) => { if (i % every === 0 && opts.showX !== false)
+    s += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(l)}</text>`; });
+  for (const se of opts.series) {
+    if (se.mode === 'bars') {
+      const bw = Math.max(Math.min(band - 2, 36), 2);
+      se.values.forEach((v, i) => { if (v == null) return;
+        const y0 = y(0), y1 = y(v), h = Math.max(Math.abs(y1 - y0), 1);
+        s += `<rect x="${x(i) - bw / 2}" y="${Math.min(y0, y1)}" width="${bw}" height="${h}" rx="${Math.min(4, h / 2)}" fill="${v < 0 ? 'var(--neg)' : se.color}" opacity="${opts.partial === i ? .55 : 1}"/>`; });
+    } else if (se.mode === 'dots') {
+      se.values.forEach((v, i) => { if (v != null)
+        s += `<circle cx="${x(i)}" cy="${y(v)}" r="4.5" fill="${se.color}" stroke="var(--surface)" stroke-width="2"/>`; });
+    } else {
+      const pts = se.values.map((v, i) => v == null ? null : `${x(i)},${y(v)}`).filter(Boolean);
+      s += `<polyline points="${pts.join(' ')}" fill="none" stroke="${se.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }
+  }
+  s += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${H - m.b}" stroke="var(--axis)" style="display:none"/></svg><div class="tip"></div>`;
+  el.innerHTML = s;
+  const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), cross = el.querySelector('.cross');
+  svg.onmousemove = e => {
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    const i = Math.max(0, Math.min(n - 1, bars ? Math.floor((px - m.l) / band) : Math.round((px - m.l) / band)));
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.style.display = '';
+    tip.innerHTML = opts.tip(i); tip.style.display = 'block';
+    const tw = tip.offsetWidth; tip.style.left = (x(i) + 12 + tw > W ? x(i) - tw - 12 : x(i) + 12) + 'px'; tip.style.top = m.t + 'px';
+  };
+  svg.onmouseleave = () => { tip.style.display = 'none'; cross.style.display = 'none'; };
+}
+
+function drawCharts() {
+  const d = DATA, sh = d.shows.slice(-80);
+  chart($('chShows'), { labels: sh.map(s => s.date.slice(8) + '/' + s.date.slice(5, 7)), showX: true, fmt: v => v.toFixed(0),
+    series: [{ color: 'var(--s1)', mode: 'line', values: sh.map(s => s.tv ? s.rating : null) },
+             { color: 'var(--s2)', mode: 'dots', values: sh.map(s => s.tv ? null : s.rating) }],
+    tip: i => `<b>${esc(sh[i].name)}</b><br>${sh[i].date} · ${sh[i].tv ? 'TV' : 'Event'}<br>Rating <b>${r1(sh[i].rating)}</b> · ${num(sh[i].attendance)} attending` });
+  const fm = d.finance.months;
+  chart($('chBalance'), { labels: fm.map(m => m.label.slice(2)), fmt: money,
+    series: [{ color: 'var(--s1)', mode: 'line', values: fm.map(m => m.balance) }],
+    tip: i => `<b>${fm[i].label}</b>${fm[i].partial ? ' (today)' : ''}<br>Balance <b>${money(fm[i].balance)}</b>` });
+  chart($('chNet'), { labels: fm.map(m => m.label.slice(2)), fmt: money, zero: true, partial: fm.length - 1,
+    series: [{ color: 'var(--s1)', mode: 'bars', values: fm.map(m => m.net) }],
+    tip: i => `<b>${fm[i].label}</b>${fm[i].partial ? ' (in progress)' : ''}<br>Profit <b>${money(fm[i].net)}</b><br>Income ${money(fm[i].income)}<br>Expenses ${money(fm[i].expenses)}` });
+  const ph = d.popularity.history;
+  chart($('chPop'), { labels: ph.map(m => m.label.slice(2)), fmt: v => v.toFixed(0),
+    series: [{ color: 'var(--s1)', mode: 'line', values: ph.map(m => m.home) },
+             { color: 'var(--s2)', mode: 'line', values: ph.map(m => m.world) }],
+    tip: i => `<b>${ph[i].label}</b><br>${esc(d.popularity.homeArea)} <b>${r1(ph[i].home)}</b><br>World <b>${r1(ph[i].world)}</b><br>Prestige ${r1(ph[i].prestige)}` });
+}
+
+/* ---------- render ---------- */
+function barsHtml(items, cls, fmt, max) {
+  max = max || Math.max(...items.map(i => i.v), 1);
+  return items.map(i => `<span title="${esc(i.title || '')}">${esc(i.k)}</span><span class="t"><span class="f ${cls}" style="display:block;width:${Math.max(i.v / max * 100, .5)}%"></span></span><span class="n">${fmt(i.v)}</span>`).join('');
+}
+const wage = r => r.wage ? money(r.wage) + (r.monthly ? '/mo' : '/show') : '–';
+const formHtml = f => `<span class="form">${[...(f || '')].map(c => `<span class="${c}">${c}</span>`).join('')}</span>`;
+
+function renderRoster() {
+  const q = $('rSearch').value.trim().toLowerCase(), role = $('rRole').value, side = $('rSide').value;
+  let rows = DATA.roster.filter(r => (!q || (r.name + ' ' + r.gimmick).toLowerCase().includes(q)) &&
+    (!role || (role === 'w') === r.wrestler) && (!side || (side === 'f') === r.face));
+  const val = r => ({ record: r.w + r.l + r.d ? r.w / (r.w + r.l + r.d) : -1, rec90: r.w90 + r.l90 + r.d90 ? r.w90 / (r.w90 + r.l90 + r.d90) : -1 }[sortKey] ?? r[sortKey]);
+  rows.sort((a, b) => { const x = val(a), y = val(b);
+    if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === 'string' ? x.localeCompare(y) : x - y) * sortDir || b.pop - a.pop; });
+  const cols = [['name', 'Name'], ['face', 'Side'], ['perception', 'Perception'], ['pop', 'Popularity', 1], ['momentum', 'Momentum', 1],
+    ['record', 'W-L-D', 1], ['rec90', 'Last 90 days', 1], ['perf90', 'Avg perf. (90d)', 1], ['form', 'Form'], ['gimmick', 'Gimmick'],
+    ['age', 'Age', 1], ['wage', 'Pay', 1], ['daysLeft', 'Days left', 1]];
+  $('rCount').textContent = rows.length + ' of ' + DATA.roster.length;
+  $('rosterTable').innerHTML = '<thead><tr>' + cols.map(c => `<th class="sort ${c[2] ? 'num' : ''}" data-k="${c[0]}">${c[1]}${sortKey === c[0] ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr></thead><tbody>' +
+    rows.map(r => `<tr><td>${esc(r.name)}${r.away ? ' <span class="pill">away</span>' : ''}${r.leaving ? ' <span class="pill">leaving</span>' : ''}<div class="muted" style="font-size:12px">${esc(r.roles.join(', '))}</div></td>
+      <td>${r.face ? 'Face' : 'Heel'}</td><td>${esc(r.perceptionName)}</td>
+      <td class="num">${r.pop == null ? '–' : `<span class="mini"><i style="width:${r.pop}%"></i></span>${r1(r.pop)}`}</td>
+      <td class="num"><span class="mini"><i style="width:${Math.max(0, Math.min(100, r.momentum / 6))}%"></i></span>${r.momentum}</td>
+      <td class="num">${r.w}-${r.l}-${r.d}</td><td class="num">${r.w90}-${r.l90}-${r.d90}</td><td class="num">${r1(r.perf90)}</td>
+      <td>${formHtml(r.form)}</td><td>${esc(r.gimmick)}${r.gimmick ? ` <span class="muted">${r1(r.gimmickRating)}</span>` : ''}</td>
+      <td class="num">${r.age ?? '–'}</td><td class="num">${wage(r)}</td><td class="num">${r.daysLeft > 0 ? num(r.daysLeft) : '–'}</td></tr>`).join('') + '</tbody>';
+}
+$('rosterTable').addEventListener('click', e => { const th = e.target.closest('th.sort'); if (!th) return;
+  if (sortKey === th.dataset.k) sortDir = -sortDir; else { sortKey = th.dataset.k; sortDir = ['name', 'perception', 'face', 'gimmick', 'form', 'daysLeft'].includes(sortKey) ? 1 : -1; }
+  renderRoster(); });
+['rSearch', 'rRole', 'rSide'].forEach(id => $(id).addEventListener('input', renderRoster));
+
+function renderNews() {
+  const only = $('newsMine').checked;
+  $('news').innerHTML = DATA.news.filter(x => !only || x.mine).map(x =>
+    `<div><div class="h">${esc(x.heading)} <span class="muted" style="font-weight:400">· ${x.date}</span></div><div class="s">${esc(x.story)}</div></div>`).join('') || '<p class="muted">Nothing to show.</p>';
+}
+$('newsMine').addEventListener('change', renderNews);
+
+const matchList = ms => ms.length ? '<table><tbody>' + ms.map(m => `<tr><td>${esc(m.text)}${m.note ? ` <span class="muted">${esc(m.note)}</span>` : ''}<div class="muted" style="font-size:12px">${esc(m.show)} · ${m.date || ''}</div></td><td class="num"><b>${r1(m.rating)}</b></td></tr>`).join('') + '</tbody></table>' : '<p class="muted">No matches in this period.</p>';
+
+function render() {
+  const d = DATA, f = d.fed, fm = d.finance.months;
+  document.title = f.initials + ' · ' + d.game.date;
+  $('fedName').textContent = f.name;
+  $('gameDate').textContent = new Date(d.game.date + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (d.game.player ? ' · ' + d.game.player : '');
+  const prev = fm.length > 1 ? fm[fm.length - 2].balance : null, delta = prev == null ? null : f.money - prev;
+  const last = d.shows[d.shows.length - 1], l10 = d.shows.slice(-10), p10 = d.shows.slice(-20, -10);
+  const avg = a => a.length ? a.reduce((s, x) => s + x.rating, 0) / a.length : null;
+  const a10 = avg(l10), ap = avg(p10), dr = a10 != null && ap != null ? a10 - ap : null;
+  const dl = (v, txt) => v == null ? '' : `<span class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '▲' : '▼'} ${txt}</span>`;
+  $('kpis').innerHTML = [
+    ['Bank balance', money(f.money), dl(delta, money(Math.abs(delta ?? 0)) + ' since last month end')],
+    ['World ranking', '#' + f.ranking, esc(f.size) + ' company'],
+    ['Prestige', r1(f.prestige), 'out of 100'],
+    ['Momentum', r1(f.momentum), 'out of 100'],
+    ['Avg rating, last 10 shows', r1(a10), dl(dr, Math.abs(dr ?? 0).toFixed(1) + ' vs previous 10')],
+    ['Last show', last ? r1(last.rating) : '–', last ? esc(last.name) + ' · ' + last.date : ''],
+    ['Roster', f.rosterSize, d.absences.length + ' out of action'],
+  ].map(k => `<div class="kpi"><div class="l">${k[0]}</div><div class="v">${k[1]}</div><div class="d">${k[2]}</div></div>`).join('');
+
+  $('champs').innerHTML = d.champions.length ? '<table><tbody>' + d.champions.map(c => `<tr><td><b>${esc(c.holders.join(' & '))}</b><div class="muted" style="font-size:12px">${esc(c.belt)}</div></td><td class="num">${c.days ?? '–'} days<div class="muted" style="font-size:12px">${c.defences} defence${c.defences === 1 ? '' : 's'}</div></td></tr>`).join('') + '</tbody></table>' : '<p class="muted">No champions.</p>';
+
+  const ls = d.lastShow;
+  if (ls) {
+    $('lastShowTitle').textContent = 'Last show: ' + ls.name;
+    $('lastShowHint').textContent = `${ls.date} · rating ${r1(ls.rating)} · ${num(ls.attendance)} attending${ls.sellout ? ' (sell-out)' : ''}${ls.viewers ? ' · ' + num(ls.viewers) + ' viewers' : ''}`;
+    $('lastShow').innerHTML = ls.segments.map(s => `<div class="seg"><div>${s.isMatch ? '<b>' + esc(s.text) + '</b>' : esc(s.text)}${s.pre ? ' <span class="pill">pre-show</span>' : ''}${s.post ? ' <span class="pill">post-show</span>' : ''}${s.note ? `<div class="muted" style="font-size:12px">${esc(s.note)}</div>` : ''}</div><div class="num" style="text-align:right"><b>${r1(s.rating)}</b>${s.time ? `<div class="muted" style="font-size:12px">${esc(s.time)}</div>` : ''}</div></div>`).join('');
+  }
+  $('stories').innerHTML = d.storylines.length ? '<div class="bars">' + barsHtml(d.storylines.map(s => ({ k: s.name, v: s.heat, title: s.people.join(', ') })), '', r1, 100) + '</div>' : '<p class="muted">No active storylines.</p>';
+  $('schedule').innerHTML = d.schedule.length ? '<table><tbody>' + d.schedule.slice(0, 8).map(s => `<tr><td>${esc(s.name)}</td><td class="num">${s.date}</td></tr>`).join('') + '</tbody></table>' : '<p class="muted">Nothing scheduled.</p>';
+  $('absences').innerHTML = d.absences.length ? '<table><thead><tr><th>Name</th><th>Reason</th><th class="num">Days left</th></tr></thead><tbody>' + d.absences.map(a => `<tr><td>${esc(a.name)}</td><td>${esc(a.reason)}</td><td class="num">${a.daysLeft}</td></tr>`).join('') + '</tbody></table>' : '<p class="muted">Everyone is available.</p>';
+  const ex = d.roster.filter(r => r.daysLeft > 0 && r.daysLeft <= 120).sort((a, b) => a.daysLeft - b.daysLeft);
+  $('expiring').innerHTML = ex.length ? '<table><thead><tr><th>Name</th><th>Perception</th><th class="num">Pay</th><th class="num">Days left</th></tr></thead><tbody>' + ex.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.perceptionName)}</td><td class="num">${wage(r)}</td><td class="num">${r.daysLeft}</td></tr>`).join('') + '</tbody></table>' : '<p class="muted">No contracts ending within 120 days.</p>';
+
+  renderRoster();
+  $('topRecent').innerHTML = matchList(d.topMatches.recent); $('topAll').innerHTML = matchList(d.topMatches.allTime);
+  $('showsTable').innerHTML = '<thead><tr><th>Date</th><th>Show</th><th>Type</th><th class="num">Rating</th><th class="num">Attendance</th><th class="num">Viewers</th></tr></thead><tbody>' +
+    d.shows.slice(-40).reverse().map(s => `<tr><td>${s.date}</td><td>${esc(s.name)}</td><td>${s.tv ? 'TV' : 'Event'}</td><td class="num"><b>${r1(s.rating)}</b></td><td class="num">${num(s.attendance)}${s.sellout ? ' <span class="pill">sell-out</span>' : ''}</td><td class="num">${s.viewers ? num(s.viewers) : '–'}</td></tr>`).join('') + '</tbody>';
+  $('changes').innerHTML = d.titleChanges.length ? '<table><thead><tr><th>Title</th><th>Holder</th><th>Won</th><th>Lost</th></tr></thead><tbody>' + d.titleChanges.map(c => `<tr><td>${esc(c.belt)}</td><td>${esc(c.holders.join(' & '))}</td><td>${c.date}</td><td>${c.lost || '–'}</td></tr>`).join('') + '</tbody></table>' : '<p class="muted">No title history yet.</p>';
+
+  $('incTotal').textContent = 'Total so far: ' + money(d.finance.incomeTotal);
+  $('expTotal').textContent = 'Total so far: ' + money(d.finance.expenseTotal);
+  $('incBars').innerHTML = barsHtml(d.finance.income, '', money); $('expBars').innerHTML = barsHtml(d.finance.expenses, 'exp', money);
+  $('areaBars').innerHTML = barsHtml(d.popularity.areas.map(a => ({ k: a.name, v: a.avg, title: a.regions.map(r => r.name + ' ' + r.v).join(', ') })), '', r1, 100);
+  $('homeLbl').textContent = d.popularity.homeArea;
+
+  $('rankTable').innerHTML = '<thead><tr><th class="num">#</th><th>Company</th><th>Size</th><th class="num">Prestige</th><th class="num">Momentum</th><th class="num">Bank</th></tr></thead><tbody>' +
+    d.rankings.map(r => `<tr class="${r.mine ? 'mine' : ''}"><td class="num">${r.rank}</td><td>${esc(r.name)}</td><td>${esc(r.size)}</td><td class="num">${r1(r.prestige)}</td><td class="num">${r1(r.momentum)}</td><td class="num">${money(r.money)}</td></tr>`).join('') + '</tbody>';
+  renderNews();
+  $('locker').innerHTML = d.locker.length ? '<table><thead><tr><th>What</th><th class="num">Effect on morale</th><th class="num">Days left</th></tr></thead><tbody>' + d.locker.map(l => `<tr><td>${esc(l.story)}</td><td class="num"><span class="${l.impact >= 0 ? 'up' : 'down'}">${l.impact >= 0 ? '▲ +' : '▼ '}${l.impact}</span></td><td class="num">${l.daysLeft}</td></tr>`).join('') + '</tbody></table>' : '<p class="muted">Nothing notable.</p>';
+  drawCharts();
+}
+
+/* ---------- chronicle: the save's segments with my story attached ---------- */
+let CHRON = null, cOpen = new Set(), cYearOpen = false, cEdit = null;   // cEdit: {id} or {seg, show} or {year}
+const fmtDay = iso => new Date(iso + 'T00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+async function loadChronicle() {
+  const res = await fetch('/api/chronicle'); if (!res.ok) return;
+  CHRON = await res.json();
+  const years = [...new Set([...CHRON.shows.map(s => s.date.slice(0, 4)), ...CHRON.notes.map(n => n.date.slice(0, 4))])].sort();
+  const noted = [...new Set(CHRON.notes.map(n => n.date.slice(0, 4)))].sort();
+  const keep = $('cYear').value || years[years.length - 1];   // open on the latest year
+  $('cYear').innerHTML = years.map(y => `<option${y === keep ? ' selected' : ''}>${y}</option>`).join('');
+  renderChronicle();
+}
+/* Attach each note to its segment, else to its show, else to a show on the same date. */
+function attachNotes(year) {
+  const shows = CHRON.shows.filter(s => s.date.startsWith(year)).map(s => ({ ...s, showNotes: [], segNotes: new Map() }));
+  const byId = new Map(shows.map(s => [s.id, s])), bySeg = new Map();
+  shows.forEach(s => s.segs.forEach(g => bySeg.set(g.id, s)));
+  const orphans = [];
+  for (const n of CHRON.notes.filter(n => n.date.startsWith(year)).sort((a, b) => a.order - b.order)) {
+    let sh = n.segUid != null ? bySeg.get(n.segUid) : null;
+    if (sh) { if (!sh.segNotes.has(n.segUid)) sh.segNotes.set(n.segUid, []); sh.segNotes.get(n.segUid).push(n); continue; }
+    sh = byId.get(n.cardUid) || shows.filter(s => s.date === n.date).sort((a, b) =>
+      b.name.toLowerCase().includes((n.show || '~').toLowerCase()) - a.name.toLowerCase().includes((n.show || '~').toLowerCase()))[0];
+    if (sh) sh.showNotes.push(n); else orphans.push(n);
+  }
+  return { shows, orphans };
+}
+function editorHtml(note, show, segId) {
+  const target = note ? note.segUid : segId;
+  const opts = show ? `<select class="eSeg"><option value="">The show in general</option>${show.segs.map(g =>
+    `<option value="${g.id}"${g.id === target ? ' selected' : ''}>${esc(g.text.length > 90 ? g.text.slice(0, 90) + '…' : g.text)}</option>`).join('')}</select>` : '';
+  return `<div class="editor" data-id="${note ? esc(note.id) : ''}" data-show="${show ? show.id : ''}">
+    <textarea class="eText" rows="3" placeholder="What happened, and why it mattered">${esc(note ? note.text : '')}</textarea>
+    <div class="row">${opts ? '<span class="muted">Attached to</span>' + opts : ''}</div>
+    <div class="row"><button class="primary eSave">Save</button><button class="eCancel">Cancel</button>${note ? '<button class="eDelete">Delete note</button>' : ''}
+      <span class="spacer"></span>${show ? '<button class="eSuggest" title="Claude reads the history of the people involved and proposes three story lines. Whatever you typed above is used as a direction.">Suggest with Claude</button>' : ''}
+</div><div class="eSug"></div></div>`;
+}
+const storyHtml = (n, show, loose) => cEdit && cEdit.id === n.id ? editorHtml(n, show)
+  : `<div class="story${loose ? ' loose' : ''}" data-note="${esc(n.id)}" title="Click to edit">${esc(n.text)}</div>`;
+function renderChronicle() {
+  if (!CHRON) return;
+  const year = $('cYear').value, mode = $('cMode').value, q = $('cSearch').value.trim().toLowerCase();
+  localStorage.setItem('cOrder', $('cOrder').value);
+  const { shows, orphans } = attachNotes(year);
+  const isTitle = g => g.m && /title/i.test(g.note);
+  const meta = g => CHRON.segments[g.id] || {};
+  const fin = g => [meta(g).way ? 'by ' + meta(g).way.toLowerCase() : '', (meta(g).finish || '').toLowerCase()].filter(Boolean).join(', ');
+  const WAYS = ['Pinfall', 'Submission', 'Count out', 'DQ', 'Knockout', 'Escape', 'Double count out', 'Double DQ', 'Time limit', 'Stoppage', 'Other'], FINS = ['Clean', 'Tainted', 'Cheap', 'Cheating'];
+  const optList = (list, cur, none) => `<option value="">${none}</option>` + [...new Set([...list, cur].filter(Boolean))].map(f => `<option${f === cur ? ' selected' : ''}>${esc(f)}</option>`).join('');
+  const finHtml = g => !g.m ? '' : cEdit && cEdit.fin === g.id
+    ? ` <span class="finEdit" data-seg="${g.id}"><select class="finWay">${optList(WAYS, meta(g).way, 'How it was won')}</select> <select class="finKind">${optList(FINS, meta(g).finish, 'Clean or not')}</select> <button class="link" data-findone="1">Done</button></span>`
+    : fin(g) ? ` <span class="fin" data-fin="${g.id}" title="Your record of how it ended (the save does not keep this). Click to change">${esc(fin(g))}</span>`
+    : ` <button class="link" data-fin="${g.id}">set finish</button>`;
+  const hay = (g, sh) => (g.text + ' ' + g.note + ' ' + g.people.map(p => CHRON.people[p] || '').join(' ') + ' ' +
+    (sh.segNotes.get(g.id) || []).map(n => n.text).join(' ') + ' ' + fin(g)).toLowerCase();
+  const written = (g, sh) => sh.segNotes.has(g.id) || !!fin(g);
+  let nNotes = 0, nLinked = 0, nShows = 0, nGaps = 0, nFin = 0;
+  shows.forEach(sh => { const k = sh.showNotes.length + [...sh.segNotes.values()].reduce((a, b) => a + b.length, 0);
+    const f = sh.segs.filter(g => fin(g)).length;
+    nNotes += k; nLinked += k - sh.showNotes.length; nFin += f; sh.hasStory = k + f > 0; if (sh.hasStory) nShows++;
+    nGaps += sh.segs.filter(g => isTitle(g) && !written(g, sh)).length; });
+  $('cStats').innerHTML = [
+    ['Shows with a story', nShows, 'of ' + shows.length + ' shows in ' + year],
+    ['Story notes', nNotes, nLinked + ' tied to a segment, ' + (nNotes - nLinked) + ' about a show in general'],
+    ['Finishes recorded', nFin, 'how matches ended, entered by you: the save does not keep it'],
+    ['Title matches with nothing added', nGaps, 'no note and no finish from you'],
+  ].map(k => `<div class="kpi"><div class="l">${k[0]}</div><div class="v">${k[1]}</div><div class="d">${k[2]}</div></div>`).join('');
+
+  const yn = CHRON.yearNotes.filter(n => String(n.year) === year);
+  $('cYearCard').innerHTML = `<details${cYearOpen ? ' open' : ''}><summary><b>About ${esc(year)}</b> <span class="muted">· ${yn.map(n => esc(n.title)).join(', ') || 'no notes about the year yet'}</span></summary><div style="margin-top:10px"></div>` +
+    yn.map(n => cEdit && cEdit.id === n.id
+      ? `<div class="editor" data-id="${esc(n.id)}" data-year="${esc(year)}"><input type="text" class="eTitle" value="${esc(n.title)}" placeholder="Title"><textarea class="eText" rows="6">${esc(n.text)}</textarea><div class="row"><button class="primary eSave">Save</button><button class="eCancel">Cancel</button><span class="spacer"></span><button class="eDelete">Delete</button></div></div>`
+      : `<div style="margin-bottom:10px"><b>${esc(n.title)}</b><div class="story" data-note="${esc(n.id)}" title="Click to edit">${esc(n.text)}</div></div>`).join('') +
+    (cEdit && cEdit.year ? `<div class="editor" data-id="" data-year="${esc(year)}"><input type="text" class="eTitle" placeholder="Title"><textarea class="eText" rows="4"></textarea><div class="row"><button class="primary eSave">Save</button><button class="eCancel">Cancel</button></div></div>`
+      : `<button class="link" data-addyear="1">+ Add a note about ${esc(year)}</button>`) + '</details>';
+
+  let html = '', shown = 0;
+  const newest = $('cOrder').value === 'new';
+  const orphanHtml = orphans.length ? `<div class="card c12 show"><h3>Notes with no matching show in the save</h3>${orphans.map(n => `<div class="segrow"><div class="data">${esc(n.date)} · ${esc(n.show)}</div>${storyHtml(n, null, true)}</div>`).join('')}</div>` : '';
+  if (newest) html += orphanHtml;
+  for (const sh of newest ? [...shows].reverse() : shows) {
+    const hasStory = sh.hasStory, open = cOpen.has(sh.id), storyMode = mode === 'story' || mode === 'noted';
+    let segs = sh.segs.filter(g => mode === 'all' || (mode === 'gaps' ? isTitle(g) && !written(g, sh) : written(g, sh) || isTitle(g) || open));
+    let showNotes = mode === 'gaps' ? [] : sh.showNotes;
+    if (mode === 'noted' && !hasStory) continue;
+    if (q) { segs = (storyMode ? sh.segs.filter(g => written(g, sh) || isTitle(g)) : segs).filter(g => hay(g, sh).includes(q));
+      showNotes = showNotes.filter(n => n.text.toLowerCase().includes(q)); }
+    const adding = cEdit && cEdit.show === sh.id;
+    if (!segs.length && !showNotes.length && !adding && (q || mode === 'gaps')) continue;
+    shown++;
+    const hidden = sh.segs.length - segs.length;
+    const quiet = !segs.length && !showNotes.length && !adding;
+    html += `<div class="card c12 show${quiet ? ' quiet' : ''}" data-show="${sh.id}"><h3>${esc(sh.name)}</h3>
+      <div class="meta">${fmtDay(sh.date)} · ${sh.tv ? 'TV' : 'Event'} · show rating <b>${r1(sh.rating)}</b> · ${num(sh.attendance)} attending</div>` +
+      segs.map(g => `<div class="segrow" data-seg="${g.id}"><div class="line"><div class="data">${g.m ? '<b>' + esc(g.text) + '</b>' : esc(g.text)}${g.note ? ' · ' + esc(g.note) : ''}
+${finHtml(g)}
+          <button class="link add" data-addseg="${g.id}">+ story</button></div>
+        <div class="r"><b>${r1(g.rating)}</b>${g.time ? ` <span class="muted">· ${esc(g.time)}</span>` : ''}</div></div>` +
+        (sh.segNotes.get(g.id) || []).map(n => storyHtml(n, sh)).join('') +
+        (adding && cEdit.seg === g.id ? editorHtml(null, sh, g.id) : '') + '</div>').join('') +
+      (showNotes.length || (adding && cEdit.seg == null) ? `<div class="segrow"><div class="data">Around the show</div>${showNotes.map(n => storyHtml(n, sh, true)).join('')}${adding && cEdit.seg == null ? editorHtml(null, sh, null) : ''}</div>` : '') +
+      `<div class="segrow"${quiet ? ' style="border:none;padding:2px 0 0"' : ''}>${!q && storyMode && (hidden > 0 || open) ? `<button class="link" data-toggle="${sh.id}">${open ? 'Hide segments without a story' : `Show the ${hidden} ${quiet ? '' : 'other '}segment${hidden === 1 ? '' : 's'}`}</button>` : ''}
+        <button class="link" data-addshow="${sh.id}">+ Note about this show</button></div></div>`;
+  }
+  if (!newest) html += orphanHtml;
+  $('chron').innerHTML = html || '<p class="muted">Nothing matches.</p>';
+  $('cCount').textContent = shown + ' show' + (shown === 1 ? '' : 's');
+}
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Save failed'); return j; });
+document.getElementById('tab-chronicle').addEventListener('click', async e => {
+  const t = e.target, ed = t.closest('.editor');
+  if (t.dataset.toggle) { const id = +t.dataset.toggle; cOpen.has(id) ? cOpen.delete(id) : cOpen.add(id); return renderChronicle(); }
+  if (t.dataset.fin) { cEdit = { fin: +t.dataset.fin }; renderChronicle(); const sel = document.querySelector('.finEdit select'); if (sel) sel.focus(); return; }
+  if (t.dataset.findone) { cEdit = null; return renderChronicle(); }
+  if (t.closest('.finEdit')) return;
+  if (t.dataset.addseg) { cEdit = { show: +t.closest('.show').dataset.show, seg: +t.dataset.addseg }; renderChronicle(); return focusEditor(); }
+  if (t.dataset.addshow) { cEdit = { show: +t.dataset.addshow, seg: null }; renderChronicle(); return focusEditor(); }
+  if (t.dataset.addyear) { cEdit = { year: true }; renderChronicle(); return focusEditor(); }
+  if (ed) {
+    if (t.classList.contains('eCancel')) { cEdit = null; return renderChronicle(); }
+    const pick = t.closest('.sugPick');
+    if (pick) { const a = ed.querySelector('.eText'); a.value = pick.querySelector('.sugText').textContent; a.focus(); return; }
+    if (t.classList.contains('eSuggest')) {
+      const box = ed.querySelector('.eSug'), sel = ed.querySelector('.eSeg'), old = CHRON.notes.find(n => n.id === ed.dataset.id);
+      const segUid = sel ? (sel.value ? +sel.value : null) : (old ? old.segUid : null);
+      if (!segUid) { box.innerHTML = '<p class="muted">Attach the note to a segment first: suggestions are written for one match or angle.</p>'; return; }
+      t.disabled = true; box.innerHTML = '<p class="muted">Claude is reading the history… this can take up to a minute.</p>';
+      try {
+        const typed = ed.querySelector('.eText').value;
+        const r = await post('/api/suggest', { segUid, direction: old && typed.trim() === old.text.trim() ? '' : typed });
+        box.innerHTML = r.suggestions.map(s => `<button class="sugPick"><span class="sugText">${esc(s.text)}</span><span class="sugWhy">${esc(s.why)}</span></button>`).join('') +
+          `<p class="hint">Click one to put it in the box, then edit and save. Nothing is saved until you do. ${r.tokens.in.toLocaleString()} tokens read, ${r.tokens.out.toLocaleString()} written.</p>`;
+      } catch (err) { box.innerHTML = `<p class="muted">${esc(err.message)}</p>`; }
+      t.disabled = false; return;
+    }
+    const id = ed.dataset.id;
+    try {
+      const emptied = t.classList.contains('eSave') && !ed.dataset.year && !ed.querySelector('.eText').value.trim();
+      if (emptied && !id) { cEdit = null; return renderChronicle(); }       // nothing written: same as Cancel
+      if (t.classList.contains('eDelete') || emptied) {                    // saving an emptied note removes it
+        if (!emptied && !confirm('Delete this note?')) return;
+        await post('/api/notes/delete', { id });
+        CHRON.notes = CHRON.notes.filter(n => n.id !== id); CHRON.yearNotes = CHRON.yearNotes.filter(n => n.id !== id);
+      } else if (t.classList.contains('eSave')) {
+        const text = ed.querySelector('.eText').value;
+        if (ed.dataset.year) {
+          const saved = await post('/api/notes', { id: id || undefined, year: +ed.dataset.year, title: ed.querySelector('.eTitle').value, text });
+          CHRON.yearNotes = CHRON.yearNotes.filter(n => n.id !== saved.id).concat(saved);
+        } else {
+          const old = CHRON.notes.find(n => n.id === id), sh = CHRON.shows.find(s => s.id === +ed.dataset.show);
+          const sel = ed.querySelector('.eSeg'), segUid = sel ? (sel.value ? +sel.value : null) : (old ? old.segUid : null);
+          const saved = await post('/api/notes', { id: id || undefined, text, segUid,
+            date: sh ? sh.date : old.date, show: old ? old.show : sh.name, cardUid: sh ? sh.id : old.cardUid, order: old ? old.order : 999 });
+          CHRON.notes = CHRON.notes.filter(n => n.id !== saved.id).concat(saved);
+        }
+      } else return;
+      cEdit = null; renderChronicle();
+    } catch (err) { alert(err.message); }
+    return;
+  }
+  const st = t.closest('.story');
+  if (st && !window.getSelection().toString()) { cEdit = { id: st.dataset.note }; renderChronicle(); focusEditor(); }
+});
+document.getElementById('tab-chronicle').addEventListener('change', async e => {
+  const box = e.target.closest('.finEdit'); if (!box) return;
+  const segUid = +box.dataset.seg;
+  try { const saved = await post('/api/segment', { segUid, way: box.querySelector('.finWay').value, finish: box.querySelector('.finKind').value });
+    if (saved.way || saved.finish) CHRON.segments[segUid] = saved; else delete CHRON.segments[segUid];
+  } catch (err) { alert(err.message); }
+});
+function focusEditor() { const a = document.querySelector('#tab-chronicle .editor .eText'); if (a) { a.focus(); a.scrollIntoView({ block: 'center' }); } }
+$('cYearCard').addEventListener('toggle', e => { cYearOpen = e.target.open; }, true);
+$('cOrder').value = localStorage.getItem('cOrder') || 'new';
+['cYear', 'cMode', 'cOrder'].forEach(id => $(id).addEventListener('change', () => { cEdit = null; renderChronicle(); }));
+$('cSearch').addEventListener('input', renderChronicle);
+
+/* ---------- live updates ---------- */
+function setLive(cls, text) { const l = $('live'); l.className = 'live ' + cls; $('liveText').textContent = text; }
+async function load() {
+  const res = await fetch('/api/data'); const j = await res.json();
+  if (!res.ok) { showError(j.error); return; }
+  DATA = j; version = j.version; render();
+  if (CHRON && !cEdit) loadChronicle();   // keep the chronicle in step, unless a note is being edited
+  if (REC) loadRecords();
+  setLive('on flash', (j.source === 'working' ? 'Live · following the running game · ' : 'Last in-game save · read at ') + new Date(j.snapshotAt).toLocaleTimeString());
+}
+function showError(msg) { const b = $('banner'); b.style.display = msg ? 'block' : 'none'; b.textContent = msg || ''; }
+function connect() {
+  if (location.search.includes('nolive')) { load(); return; }  // one-shot mode, for screenshots
+  const es = new EventSource('/events');
+  es.onmessage = e => { const m = JSON.parse(e.data); showError(m.error);
+    if (m.version !== version && m.version > 0) load().catch(err => showError(String(err))); };
+  es.onerror = () => setLive('err', 'Server not reachable, retrying…');
+}
+$('refresh').addEventListener('click', () => fetch('/api/refresh', { method: 'POST' }));
+let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => DATA && drawCharts(), 150); });
+</script>
+<script src="/records.js"></script>
+<script>
+showTab(location.hash.slice(1));
+connect();
+</script>
+</body>
+</html>
