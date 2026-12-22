@@ -1,9 +1,6 @@
 # Per-PC settings: holds the save's password and local paths. Copy config.example.json instead.
 config.json
 
-# Story notes and their backups. The live file is kept outside the repo (see story_path).
-data/
-
 # Python and editor leftovers
 __pycache__/
 *.pyc

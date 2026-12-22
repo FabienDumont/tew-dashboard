@@ -23,10 +23,19 @@ import pyodbc
 import suggest as ai
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-with open(os.path.join(HERE, "config.json"), encoding="utf-8") as f:
-    CONFIG = json.load(f)
+try:
+    with open(os.path.join(HERE, "config.json"), encoding="utf-8") as f:
+        CONFIG = json.load(f)
+    CONFIG["game_path"], CONFIG["notes_path"]
+except (OSError, ValueError, KeyError) as e:
+    sys.exit(f"config.json is missing or incomplete ({e}).\nCopy config.example.json to config.json and set "
+             "game_path (your TEW IX folder), notes_path (a folder for the dashboard's files) and password.")
 
-SAVE_PATH = CONFIG["save_path"]
+# Two folders are all the dashboard needs to know about:
+GAME_PATH = CONFIG["game_path"]      # the TEW IX folder, the one that holds "Databases"
+NOTES_PATH = CONFIG["notes_path"]    # where the dashboard keeps its own files, one notes file per save
+SAVE_FILE = "TEW9Save.mdb"
+STATE_FILE = os.path.join(NOTES_PATH, "_dashboard.json")   # which save is followed, which are hidden
 PASSWORD = CONFIG.get("password", "")
 PORT = int(CONFIG.get("port", 8765))
 POLL = float(CONFIG.get("poll_seconds", 2))
@@ -39,7 +48,7 @@ SNAP_PATH = os.path.join(SNAP_DIR, "snapshot.mdb")
 
 # While the game is running it works on a copy in a "temp" folder next to the save, and only
 # writes the save itself when you save in game. Reading that working copy is what makes this live.
-WORK_PATH = os.path.join(os.path.dirname(SAVE_PATH), "temp", os.path.basename(SAVE_PATH))
+SAVE_PATH = WORK_PATH = ""           # set by pick_save() at startup and by use_save()
 
 # Road agent note codes seen in tblUserBookingNote (decoded from test bookings, 2026-12-22).
 NOTE_WINNER = 1
@@ -56,6 +65,88 @@ def note_codes():
                 {int(k): v for k, v in j.get("way", {}).items()})
     except (OSError, ValueError):
         return NOTE_WINNER, NOTE_FINISH, NOTE_WAY
+
+
+def load_prefs():
+    try:
+        with open(STATE_FILE, encoding="utf-8") as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        j = {}
+    return {"current": j.get("current") or "", "hidden": list(j.get("hidden") or [])}
+
+
+def save_prefs(prefs):
+    os.makedirs(NOTES_PATH, exist_ok=True)
+    tmp = STATE_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(prefs, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, STATE_FILE)
+
+
+def find_saves():
+    """Every save of the game: <game>/Databases/<database>/SaveGames/<save>/TEW9Save.mdb."""
+    root = os.path.join(GAME_PATH, "Databases")
+    prefs = load_prefs()
+    cur = os.path.normcase(os.path.abspath(SAVE_PATH)) if SAVE_PATH else ""
+    found = []
+    for db in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        sg = os.path.join(root, db, "SaveGames")
+        if not os.path.isdir(sg):
+            continue
+        for name in sorted(os.listdir(sg)):
+            path = os.path.join(sg, name, SAVE_FILE)
+            key = f"{db}/{name}"
+            current = os.path.normcase(os.path.abspath(path)) == cur
+            if os.path.isfile(path) and (current or key not in prefs["hidden"]):
+                found.append({"path": path, "key": key, "database": db, "name": name, "current": current,
+                              "saved": dt.datetime.fromtimestamp(os.path.getmtime(path)).isoformat(timespec="minutes")})
+    return found
+
+
+def save_label(path):
+    path = os.path.abspath(path)
+    return {"path": path, "name": os.path.basename(os.path.dirname(path)),
+            "database": os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(path))))}
+
+
+def story_path_for(save):
+    """Each save has its own notes file in the notes folder, named after its database and save."""
+    lab = save_label(save)
+    safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in f"{lab['database']} - {lab['name']}")
+    return os.path.join(NOTES_PATH, safe + ".json")
+
+
+def set_save(path):
+    global SAVE_PATH, WORK_PATH, STORY
+    SAVE_PATH = path
+    WORK_PATH = os.path.join(os.path.dirname(path), "temp", os.path.basename(path))
+    STORY = Story(story_path_for(path))
+
+
+def pick_save():
+    """At startup: the save followed last time, else the one most recently saved in game."""
+    saves = find_saves()
+    if not saves:
+        sys.exit(f"No save found under {os.path.join(GAME_PATH, 'Databases')}\nCheck game_path in config.json.")
+    want = load_prefs()["current"]
+    chosen = next((f for f in saves if f["key"] == want), None) or max(saves, key=lambda f: f["saved"])
+    set_save(chosen["path"])
+
+
+def use_save(path):
+    """Switch the dashboard to another save and remember the choice."""
+    match = next((f for f in find_saves() if os.path.normcase(f["path"]) == os.path.normcase(os.path.abspath(path))), None)
+    if not match:
+        raise ValueError("That save was not found among this game's saves.")
+    with STATE.lock:
+        set_save(match["path"])
+        STATE.payload = STATE.chronicle = STATE.records = None
+        STATE.error = None
+        save_prefs(dict(load_prefs(), current=match["key"]))
+    print(f"[{time.strftime('%H:%M:%S')}] switched to {SAVE_PATH}\n  notes: {STORY.path}", flush=True)
+    STATE.refresh.set()
+    return match
 
 
 def current_source():
@@ -640,7 +731,7 @@ class Story:
             self._save(data)
 
 
-STORY = Story(CONFIG.get("story_path") or os.path.join(HERE, "data", "chronicle.json"))
+STORY = None      # the notes of the save being followed; set with the save
 
 
 def snapshot_and_build():
@@ -652,6 +743,7 @@ def snapshot_and_build():
     t = time.time()
     data = build(SNAP_PATH)
     data["source"] = "working" if source == WORK_PATH else "saved"
+    data["save"] = save_label(SAVE_PATH)
     print(f"[{time.strftime('%H:%M:%S')}] snapshot built in {time.time() - t:.1f}s "
           f"(game date {data['game']['date']})", flush=True)
     return data
@@ -683,7 +775,12 @@ def watch():
         if due or forced or built is None:
             STATE.refresh.clear()
             try:
-                STATE.publish(data=snapshot_and_build())
+                target = SAVE_PATH
+                data = snapshot_and_build()
+                if target != SAVE_PATH:          # the save was switched while this one was being read
+                    STATE.refresh.set()
+                    continue
+                STATE.publish(data=data)
                 built, first_at, last_build = sig, 0.0, time.time()
             except Exception as e:  # mid-write copy, file locked, etc: keep old data, retry
                 print(f"[{time.strftime('%H:%M:%S')}] build failed: {e}", file=sys.stderr, flush=True)
@@ -721,6 +818,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(503, json.dumps({"error": err or "Loading the save…"}).encode(), "application/json")
             else:
                 self._send(200, body, "application/json; charset=utf-8")
+        elif path == "/api/saves":
+            self._send(200, json.dumps(find_saves(), ensure_ascii=False).encode("utf-8"),
+                       "application/json; charset=utf-8")
         elif path == "/records.js":
             with open(os.path.join(HERE, "static", "records.js"), "rb") as f:
                 self._send(200, f.read(), "text/javascript; charset=utf-8")
@@ -776,6 +876,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/refresh":
             STATE.refresh.set()
             self._send(200, b"{}", "application/json")
+        elif self.path == "/api/save":
+            try:
+                out = use_save(json.loads(raw.decode("utf-8"))["path"])
+                self._send(200, json.dumps(out, ensure_ascii=False).encode("utf-8"),
+                           "application/json; charset=utf-8")
+            except (ValueError, KeyError, OSError) as e:
+                self._send(400, json.dumps({"error": str(e)}).encode("utf-8"), "application/json")
         elif self.path == "/api/suggest":
             try:
                 body = json.loads(raw.decode("utf-8"))
@@ -810,12 +917,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    if not os.path.isfile(SAVE_PATH):
-        sys.exit(f"Save file not found: {SAVE_PATH}\nEdit config.json.")
+    pick_save()
+    save_prefs(dict(load_prefs(), current=next(f["key"] for f in find_saves() if f["current"])))
     threading.Thread(target=watch, daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     srv.daemon_threads = True
-    print(f"TEW dashboard: http://127.0.0.1:{PORT}\nWatching: {SAVE_PATH}", flush=True)
+    print(f"TEW dashboard: http://127.0.0.1:{PORT}\nWatching: {SAVE_PATH}\nNotes: {STORY.path}", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

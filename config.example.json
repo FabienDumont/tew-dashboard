@@ -1,12 +1,12 @@
 {
-  "save_path": "C:\\path\\to\\TEW9\\Databases\\<database>\\SaveGames\\<save>\\TEW9Save.mdb",
+  "game_path": "C:\\path\\to\\TEW9",
+  "notes_path": "C:\\path\\to\\a\\synced\\folder",
   "password": "<the save database password>",
   "port": 8765,
   "poll_seconds": 2,
   "settle_seconds": 3,
   "max_wait_seconds": 20,
   "force_refresh_seconds": 0,
-  "story_path": "C:\\path\\to\\a\\synced\\folder\\chronicle.json",
   "ai": {
     "model": "claude-opus-5-6",
     "effort": "medium"

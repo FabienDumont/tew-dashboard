@@ -63,6 +63,11 @@ th { color: var(--ink2); font-weight: 500; font-size: 12px; white-space: nowrap;
 th.sort { cursor: pointer; user-select: none; } th.sort:hover { color: var(--ink); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 tr.mine td { font-weight: 600; }
+dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--ink); padding: 18px; width: min(440px, 92vw); }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+dialog .row { display: flex; gap: 8px; margin-top: 12px; }
+.pickRow { display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; margin-bottom: 6px; }
+.pickRow .muted { margin-left: auto; font-size: 12px; }
 tr.pick { cursor: pointer; } tr.pick:hover td { background: var(--wash); }
 tr:last-child td { border-bottom: none; }
 .scroll { max-height: 440px; overflow: auto; }
@@ -132,6 +137,8 @@ button.primary:hover { background: var(--s1); filter: brightness(1.08); }
     <h1 id="fedName">TEW IX dashboard</h1>
     <span class="sub" id="gameDate"></span>
     <span class="spacer"></span>
+    <span class="sub" id="saveName"></span>
+    <button id="saveBtn" title="Follow another save of the game">Switch save</button>
     <span class="live" id="live"><span class="dot"></span><span id="liveText">Connecting…</span></span>
     <button id="refresh" title="Re-read the save file now">Refresh now</button>
   </div>
@@ -257,6 +264,8 @@ button.primary:hover { background: var(--s1); filter: brightness(1.08); }
   </section>
 </main>
 
+<dialog id="saveDlg"><div id="saveBody"></div>
+  <div class="row"><button id="saveBack">← Databases</button><span class="spacer"></span><button id="saveCancel">Cancel</button></div></dialog>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -637,6 +646,10 @@ async function load() {
   DATA = j; version = j.version; render();
   if (CHRON && !cEdit) loadChronicle();   // keep the chronicle in step, unless a note is being edited
   if (REC) loadRecords();
+  // a tab opened while the save was still loading gets its data now
+  const tab = document.querySelector('.tab.active');
+  if (tab && tab.id === 'tab-chronicle' && !CHRON) loadChronicle();
+  if (tab && tab.id === 'tab-records' && !REC) loadRecords();
   setLive('on flash', (j.source === 'working' ? 'Live · following the running game · ' : 'Last in-game save · read at ') + new Date(j.snapshotAt).toLocaleTimeString());
 }
 function showError(msg) { const b = $('banner'); b.style.display = msg ? 'block' : 'none'; b.textContent = msg || ''; }
@@ -648,6 +661,40 @@ function connect() {
   es.onerror = () => setLive('err', 'Server not reachable, retrying…');
 }
 $('refresh').addEventListener('click', () => fetch('/api/refresh', { method: 'POST' }));
+/* ---------- which save to follow: pick a database, then one of its saves ---------- */
+let SAVES = [], pickDb = null;
+async function loadSaves() {
+  SAVES = await (await fetch('/api/saves')).json();
+  const cur = SAVES.find(x => x.current);
+  $('saveName').textContent = cur ? cur.database + ' / ' + cur.name : '';
+}
+function renderSavePicker() {
+  const dbs = [...new Set(SAVES.map(x => x.database))], cur = SAVES.find(x => x.current);
+  const row = (attr, title, sub, here) => `<button class="pickRow" ${attr}><b>${esc(title)}</b>${here ? ' <span class="pill">current</span>' : ''}<span class="muted">${esc(sub)}</span></button>`;
+  $('saveBody').innerHTML = pickDb == null
+    ? `<h2>Switch save</h2><p class="hint">Step 1 of 2 · choose a database</p>` +
+      (dbs.map(db => { const n = SAVES.filter(x => x.database === db).length;
+        return row(`data-db="${esc(db)}"`, db, n + (n === 1 ? ' save' : ' saves'), cur && cur.database === db); }).join('') || '<p class="muted">No save found in the game folder.</p>')
+    : `<h2>${esc(pickDb)}</h2><p class="hint">Step 2 of 2 · choose a save</p>` +
+      SAVES.filter(x => x.database === pickDb).map(x => row(`data-path="${esc(x.path)}"`, x.name, 'last saved in game ' + x.saved.replace('T', ' at '), x.current)).join('');
+  $('saveBack').style.display = pickDb == null ? 'none' : '';
+}
+$('saveBtn').addEventListener('click', async () => { await loadSaves(); pickDb = null; renderSavePicker(); $('saveDlg').showModal(); });
+$('saveDlg').addEventListener('click', async e => {
+  const b = e.target.closest('button');
+  if (e.target === $('saveDlg') || (b && b.id === 'saveCancel')) return $('saveDlg').close();   // click outside, or Cancel
+  if (!b) return;
+  if (b.id === 'saveBack') { pickDb = null; return renderSavePicker(); }
+  if (b.dataset.db) { pickDb = b.dataset.db; return renderSavePicker(); }
+  if (b.dataset.path) {
+    if (SAVES.find(x => x.path === b.dataset.path).current) return $('saveDlg').close();
+    $('saveBody').innerHTML = '<p class="muted">Switching save…</p>';
+    const r = await fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: b.dataset.path }) });
+    if (!r.ok) { alert((await r.json()).error || 'Could not switch'); return renderSavePicker(); }
+    location.reload();   // everything on the page belongs to the old save
+  }
+});
+loadSaves();
 let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => DATA && drawCharts(), 150); });
 </script>
 <script src="/records.js"></script>

@@ -19,7 +19,7 @@ AROUND_DAYS = 45             # other written stories in the weeks before, for th
 AROUND_NOTES = 40
 
 SYSTEM = """You help a wrestling booker keep the chronicle of their Total Extreme Wrestling save: a long-running \
-alternate-history WWF that starts in 1992. The game records what happened on every show (who was in each match or \
+game in which they book a wrestling company their own way, so its history differs from real life. The game records what happened on every show (who was in each match or \
 angle, who won, the rating). The booker writes the story behind those segments by hand, in short notes. When they \
 have no idea for a segment, they ask you for one.
 
